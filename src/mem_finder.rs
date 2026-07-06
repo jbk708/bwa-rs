@@ -519,11 +519,19 @@ mod tests {
 
         // max_occ=1, min_len=1: "A" has count 2 > 1, so nothing qualifies
         let len = longest_match_max_occ(&index, &query, 0, 1, 1);
-        assert_eq!(len, 0, "nothing qualifies when shortest prefix exceeds max_occ");
+        assert_eq!(
+            len,
+            0,
+            "nothing qualifies when shortest prefix exceeds max_occ"
+        );
 
         // max_occ=1, min_len=5: "ACGTA" has count 1 <= 1, full prefix also qualifies
         let len = longest_match_max_occ(&index, &query, 0, 5, 1);
-        assert_eq!(len, 8, "longest prefix with count<=1 from min_len=5 is 8");
+        assert_eq!(
+            len,
+            8,
+            "longest prefix with count<=1 from min_len=5 is 8"
+        );
     }
 
     /// Verify `longest_match_max_occ` returns 0 when max_possible < min_len.
@@ -540,7 +548,10 @@ mod tests {
 
         // min_len=10 > query length (4), so nothing qualifies
         let len = longest_match_max_occ(&index, &query, 0, 10, 1);
-        assert_eq!(len, 0, "should return 0 when fewer than min_len bases remain");
+        assert_eq!(
+            len, 0,
+            "should return 0 when fewer than min_len bases remain"
+        );
     }
 
     /// Verify `longest_match_max_occ` works correctly when starting from a non-zero position.
