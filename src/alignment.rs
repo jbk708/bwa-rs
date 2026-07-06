@@ -3,7 +3,7 @@
 use crate::chaining::{build_candidate_chains, chain_seeds, mem_chain_flt};
 use crate::error::BwaError;
 use crate::fm_index::FMIndex;
-use crate::mem_finder::{collect_short_seeds, DEFAULT_MAX_OCC, MAX_MEM_INTV};
+use crate::mem_finder::{collect_long_seeds, collect_short_seeds, DEFAULT_MAX_OCC, MAX_MEM_INTV};
 use crate::paired::InsertSizeDistribution;
 use crate::reference::reverse_complement;
 use crate::seed::{filter_mems, find_mems_with_frac_rep, DEFAULT_MIN_SEED_LEN};
@@ -204,6 +204,15 @@ impl Aligner {
             query,
             self.min_seed_len,
             MAX_MEM_INTV,
+        ));
+        // Fourth seeding round (bwt_seed_strategy2): longest seeds in moderately
+        // repetitive regions — surfaces inexact secondaries that short-seed collection
+        // misses because the shortest qualifying seed is too short to chain.
+        cand_mems.extend(collect_long_seeds(
+            &self.index,
+            query,
+            self.min_seed_len,
+            DEFAULT_MAX_OCC,
         ));
 
         // bwa `mem_chain_flt`: group the candidate seeds into chains and drop the

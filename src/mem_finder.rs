@@ -166,6 +166,42 @@ pub fn collect_short_seeds(
     seeds
 }
 
+/// bwa's fourth seeding round (`bwt_seed_strategy2`):
+/// scan the read left-to-right, collecting at each position the **longest** exact
+/// seed (length `>= min_len`) whose occurrence count is `<= max_occ`, then
+/// advancing past it. Unlike `collect_short_seeds` (which catches rare seeds with
+/// small SA intervals), this catches seeds in **moderately repetitive** regions
+/// where the shortest qualifying seed is too short to be useful but a longer one
+/// with bounded occurrence exists.
+///
+/// These seeds are used only to derive the suboptimal alignment score for MAPQ
+/// (bwa's `sub`/XS); primary placement is unaffected.
+pub fn collect_long_seeds(
+    index: &FMIndex,
+    query: &[u8],
+    min_len: usize,
+    max_occ: usize,
+) -> Vec<MEM> {
+    let n = query.len();
+    let ref_len = index.len;
+    let mut seeds = Vec::new();
+    let mut x = 0usize;
+    while x + min_len <= n {
+        let len = longest_match_max_occ(index, query, x, min_len, max_occ);
+        if len == 0 {
+            x += 1;
+            continue;
+        }
+        for &ref_start in &index.find_all_capped(&query[x..x + len], max_occ) {
+            if ref_start as usize + len <= ref_len {
+                seeds.push(MEM::new(x, ref_start as usize, len));
+            }
+        }
+        x += len;
+    }
+    seeds
+}
+
 /// Find supermaximal MEMs using binary search, with an occurrence cap and a
 /// bwa-style re-seeding pass for long unique SMEMs that span a repeated core.
 ///
