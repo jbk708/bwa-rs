@@ -59,6 +59,44 @@ fn longest_match(index: &FMIndex, query: &[u8], start: usize, min_len: usize) ->
     longest_match_min_occ(index, query, start, min_len, 1)
 }
 
+/// Longest prefix of `query[start..]` (length `>= min_len`) whose occurrence count
+/// is `<= max_occ`. Returns 0 when even the shortest qualifying prefix exceeds
+/// `max_occ` or when no prefix of sufficient length exists.
+#[allow(dead_code)]
+fn longest_match_max_occ(
+    index: &FMIndex,
+    query: &[u8],
+    start: usize,
+    min_len: usize,
+    max_occ: usize,
+) -> usize {
+    let max_possible = query.len().saturating_sub(start);
+    if max_possible < min_len {
+        return 0;
+    }
+    // If even the shortest prefix occurs too often, nothing qualifies.
+    if index.count(&query[start..start + min_len]) > max_occ {
+        return 0;
+    }
+    // If the longest possible prefix already qualifies, return it.
+    if index.count(&query[start..start + max_possible]) <= max_occ {
+        return max_possible;
+    }
+    // Binary search: count(min_len) <= max_occ, count(max_possible) > max_occ.
+    // Find the longest L where count(L) <= max_occ.
+    let mut left = min_len; // count(left) <= max_occ
+    let mut right = max_possible; // count(right) > max_occ
+    while left + 1 < right {
+        let mid = (left + right) / 2;
+        if index.count(&query[start..start + mid]) <= max_occ {
+            left = mid;
+        } else {
+            right = mid;
+        }
+    }
+    left
+}
+
 /// Shortest prefix of `query[start..]` (length `>= min_len`, `<= remaining`)
 /// whose occurrence count is `<= max_intv`. Returns 0 when none qualifies.
 fn shortest_match_max_occ(
@@ -446,6 +484,92 @@ mod tests {
             distinct_ref_starts,
             mems
         );
+    }
+
+    /// Verify `longest_match_max_occ` returns the longest prefix with count <= max_occ.
+    ///
+    /// Reference: "ACGTACGT" (8 bp, 2-bit encoded).
+    ///   - "A"       occurs 2 times
+    ///   - "AC"      occurs 2 times
+    ///   - "ACG"     occurs 2 times
+    ///   - "ACGT"    occurs 2 times
+    ///   - "ACGTA"   occurs 1 time
+    ///   - "ACGTAC"  occurs 1 time
+    ///   - "ACGTACG" occurs 1 time
+    ///   - "ACGTACGT" occurs 1 time
+    ///
+    /// With max_occ=2 and min_len=1, all prefixes qualify, so the longest is 8.
+    /// With max_occ=1 and min_len=1, "A" has count 2 > 1, so nothing qualifies (returns 0).
+    /// With max_occ=1 and min_len=5, "ACGTA" has count 1 <= 1, and the full prefix also
+    /// qualifies, so the longest is 8.
+    #[test]
+    fn test_longest_match_max_occ_basic() {
+        use crate::fm_index::FMIndex;
+        use crate::reference::Reference;
+
+        let ref_seq = Reference::parse_fasta(">test\nACGTACGT").unwrap();
+        let index = FMIndex::build(&ref_seq);
+
+        // Query: ACGTACGT (8 bp)
+        let query = [0u8, 1, 2, 3, 0, 1, 2, 3];
+
+        // max_occ=2, min_len=1: all prefixes have count <= 2, so longest is 8
+        let len = longest_match_max_occ(&index, &query, 0, 1, 2);
+        assert_eq!(len, 8, "all prefixes qualify with max_occ=2");
+
+        // max_occ=1, min_len=1: "A" has count 2 > 1, so nothing qualifies
+        let len = longest_match_max_occ(&index, &query, 0, 1, 1);
+        assert_eq!(
+            len, 0,
+            "nothing qualifies when shortest prefix exceeds max_occ"
+        );
+
+        // max_occ=1, min_len=5: "ACGTA" has count 1 <= 1, full prefix also qualifies
+        let len = longest_match_max_occ(&index, &query, 0, 5, 1);
+        assert_eq!(len, 8, "longest prefix with count<=1 from min_len=5 is 8");
+    }
+
+    /// Verify `longest_match_max_occ` returns 0 when max_possible < min_len.
+    #[test]
+    fn test_longest_match_max_occ_insufficient_length() {
+        use crate::fm_index::FMIndex;
+        use crate::reference::Reference;
+
+        let ref_seq = Reference::parse_fasta(">test\nACGTACGT").unwrap();
+        let index = FMIndex::build(&ref_seq);
+
+        // Query: ACGT (4 bp)
+        let query = [0u8, 1, 2, 3];
+
+        // min_len=10 > query length (4), so nothing qualifies
+        let len = longest_match_max_occ(&index, &query, 0, 10, 1);
+        assert_eq!(
+            len, 0,
+            "should return 0 when fewer than min_len bases remain"
+        );
+    }
+
+    /// Verify `longest_match_max_occ` works correctly when starting from a non-zero position.
+    #[test]
+    fn test_longest_match_max_occ_from_offset() {
+        use crate::fm_index::FMIndex;
+        use crate::reference::Reference;
+
+        let ref_seq = Reference::parse_fasta(">test\nACGTACGT").unwrap();
+        let index = FMIndex::build(&ref_seq);
+
+        // Query: ACGTACGT (8 bp), start from position 4
+        let query = [0u8, 1, 2, 3, 0, 1, 2, 3];
+
+        // From position 4, the remaining query is "ACGT" (4 bp)
+        // count("A") = 2, count("AC") = 2, count("ACG") = 2, count("ACGT") = 2
+        // With max_occ=2, min_len=1, all qualify, so longest is 4
+        let len = longest_match_max_occ(&index, &query, 4, 1, 2);
+        assert_eq!(len, 4, "from position 4, longest prefix with count<=2 is 4");
+
+        // With max_occ=1, min_len=1, "A" has count 2 > 1, so nothing qualifies
+        let len = longest_match_max_occ(&index, &query, 4, 1, 1);
+        assert_eq!(len, 0, "from position 4, nothing qualifies with max_occ=1");
     }
 
     /// Verify `shortest_match_max_occ` returns the correct boundary length and 0
