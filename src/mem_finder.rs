@@ -59,6 +59,43 @@ fn longest_match(index: &FMIndex, query: &[u8], start: usize, min_len: usize) ->
     longest_match_min_occ(index, query, start, min_len, 1)
 }
 
+/// Longest prefix of `query[start..]` (length `>= min_len`) whose occurrence count
+/// is `<= max_occ`. Returns 0 when even the shortest qualifying prefix exceeds
+/// `max_occ` or when no prefix of sufficient length exists.
+fn longest_match_max_occ(
+    index: &FMIndex,
+    query: &[u8],
+    start: usize,
+    min_len: usize,
+    max_occ: usize,
+) -> usize {
+    let max_possible = query.len().saturating_sub(start);
+    if max_possible < min_len {
+        return 0;
+    }
+    // If even the shortest prefix occurs too often, nothing qualifies.
+    if index.count(&query[start..start + min_len]) > max_occ {
+        return 0;
+    }
+    // If the longest possible prefix already qualifies, return it.
+    if index.count(&query[start..start + max_possible]) <= max_occ {
+        return max_possible;
+    }
+    // Binary search: count(min_len) <= max_occ, count(max_possible) > max_occ.
+    // Find the longest L where count(L) <= max_occ.
+    let mut left = min_len; // count(left) <= max_occ
+    let mut right = max_possible; // count(right) > max_occ
+    while left + 1 < right {
+        let mid = (left + right) / 2;
+        if index.count(&query[start..start + mid]) <= max_occ {
+            left = mid;
+        } else {
+            right = mid;
+        }
+    }
+    left
+}
+
 /// Shortest prefix of `query[start..]` (length `>= min_len`, `<= remaining`)
 /// whose occurrence count is `<= max_intv`. Returns 0 when none qualifies.
 fn shortest_match_max_occ(
