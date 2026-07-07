@@ -1444,7 +1444,7 @@ fn ksw_global(query: &[u8], target: &[u8], scoring: &Scoring, bw: usize) -> Ciga
     let o = scoring.gap_open;
     let e = scoring.gap_extend;
     let oe = o + e;
-    let neg = i32::MIN / 4;
+    let neg = -0x3fffffff;
     let band = bw.max(ql.abs_diff(tl)) + 1;
 
     let cols = tl + 1;
